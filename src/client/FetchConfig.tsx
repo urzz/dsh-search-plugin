@@ -52,15 +52,18 @@ export function FetchConfig(props: Props) {
         <legend>{t('fetchSettings')}</legend>
         <label className="dsh-search-wide"><span>{t('fetchAllowedCidrs')}</span><textarea name="fetchAllowedCidrs" rows={4} value={values.fetchAllowedCidrs} onChange={event => edit('fetchAllowedCidrs', event.target.value)} aria-describedby="dsh-search-cidr-hint" /></label>
         <p id="dsh-search-cidr-hint" className="dsh-search-hint dsh-search-wide">{t('cidrHint')}</p>
+      </fieldset>
+      <fieldset className="dsh-search-limits" disabled={disabled}>
+        <legend>{t('fetchLimits')}</legend>
         {limits.map(field => <label key={field}><span>{t(field)}</span><input name={field} type="number" min={1} step={1} value={values[field]} onChange={event => edit(field, event.target.value)} /></label>)}
       </fieldset>
       {!state.writable && <p role="status">{t('readOnly')}</p>}
       {conflict && <p role="alert">{t('conflict')}</p>}
-      {message && <p role="status">{t(message)}</p>}
+      {message && <p className={message === 'saved' ? undefined : 'dsh-search-error'} role="status">{t(message)}</p>}
       <div className="dsh-search-actions">
-        <button type="submit" disabled={disabled || conflict || !draft}>{t(busy ? 'saving' : 'save')}</button>
-        <button type="button" disabled={disabled || conflict} onClick={() => { void save(true) }}>{t('reset')}</button>
+        <button className="dsh-search-primary" type="submit" disabled={disabled || conflict || !draft}>{t(busy ? 'saving' : 'save')}</button>
         <button type="button" disabled={busy || !draft} onClick={() => { setDraft(null); setMessage(null) }}>{t('discard')}</button>
+        <button className="dsh-search-reset" type="button" disabled={disabled || conflict} onClick={() => { void save(true) }}>{t('reset')}</button>
       </div>
     </form>
   </div>

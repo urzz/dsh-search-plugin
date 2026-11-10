@@ -88,16 +88,17 @@ export function SearchConfig(props: Props) {
         {!deepseek && <label><span>{t('authMode')}</span><select name="authMode" value={values.authMode} onChange={event => edit('authMode', event.target.value)}><option value="openai">{t('openai')}</option><option value="credential">{t('credential')}</option></select></label>}
         {(deepseek ? ['deepseekEndpoint', 'deepseekCredentialRef', 'deepseekCount'] as Field[] : independent ? ['endpoint', 'credentialRef'] as Field[] : ['openaiProvider'] as Field[]).map(input)}
       </fieldset>
-      <p className="dsh-search-hint">{t(deepseek ? 'deepseekHint' : 'inherit')}</p>
+      <p className="dsh-search-hint">{t(deepseek ? 'deepseekHint' : independent ? 'independentHint' : 'reuseHint')}</p>
+      {!deepseek && !independent && <details className="dsh-search-help"><summary>{t('connectionHelp')}</summary><p className="dsh-search-hint">{t('inherit')}</p></details>}
       <p className="dsh-search-hint">{t('trust')}</p>
-      {!deepseek && <fieldset disabled={disabled}><legend>{t('searchLimits')}</legend>{alphaLimits.map(input)}</fieldset>}
+      {!deepseek && <fieldset className="dsh-search-limits" disabled={disabled}><legend>{t('searchLimits')}</legend>{alphaLimits.map(input)}</fieldset>}
       {!state.writable && <p role="status">{t('readOnly')}</p>}
       {conflict && <p role="alert">{t('conflict')}</p>}
-      {message && <p role="status">{t(message)}</p>}
+      {message && <p className={message === 'saved' ? undefined : 'dsh-search-error'} role="status">{t(message)}</p>}
       <div className="dsh-search-actions">
-        <button type="submit" disabled={disabled || keyBusy || conflict || !draft}>{t(busy ? 'saving' : 'save')}</button>
-        <button type="button" disabled={disabled || keyBusy || conflict} onClick={() => { void save(true) }}>{t('reset')}</button>
+        <button className="dsh-search-primary" type="submit" disabled={disabled || keyBusy || conflict || !draft}>{t(busy ? 'saving' : 'save')}</button>
         <button type="button" disabled={busy || keyBusy || !draft} onClick={() => { setDraft(null); setMessage(null); setKey(null); setKeyMessage(null); props.describeCredential(accepted.protocol === 'deepseek-search-api' ? accepted.deepseekCredentialRef : accepted.credentialRef) }}>{t('discard')}</button>
+        <button className="dsh-search-reset" type="button" disabled={disabled || keyBusy || conflict} onClick={() => { void save(true) }}>{t('reset')}</button>
       </div>
     </form>
     {independent && <section className="dsh-search-secret">
@@ -107,9 +108,9 @@ export function SearchConfig(props: Props) {
       <p className="dsh-search-hint">{t('keyHint')}</p>
       <p role="status">{t(!validRef ? 'invalidRef' : credentialCurrent && credential.error ? 'keyFailed' : !info ? 'keyLoading' : info.configured ? 'keySet' : 'keyUnset')}</p>
       {info && !info.writable && <p>{t('keyReadOnly')}</p>}
-      {keyMessage && <p role="status">{t(keyMessage)}</p>}
+      {keyMessage && <p className={keyMessage === 'keyFailed' ? 'dsh-search-error' : undefined} role="status">{t(keyMessage)}</p>}
       <div className="dsh-search-actions">
-        <button type="button" disabled={!credentialWritable || !keyText.trim()} onClick={() => { void writeKey(false) }}>{t('keySave')}</button>
+        <button className="dsh-search-primary" type="button" disabled={!credentialWritable || !keyText.trim()} onClick={() => { void writeKey(false) }}>{t('keySave')}</button>
         <button type="button" disabled={!credentialWritable || !info?.configured} onClick={() => { void writeKey(true) }}>{t('keyRemove')}</button>
         <button type="button" disabled={!validRef || keyBusy} onClick={() => props.describeCredential(ref)}>{t('keyRefresh')}</button>
       </div>
