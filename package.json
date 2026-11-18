@@ -1,6 +1,6 @@
 {
   "name": "dsh-search-plugin",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/urzz/dsh-search-plugin.git"
@@ -64,15 +64,15 @@
     "prepack": "pnpm build"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-web-deepseek-api": "0.2.2-rc.1",
     "@deepseek-ai/schemastery": "~3.19.0",
     "ipaddr.js": "^2.5.0"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-credentials": "0.2.2-rc.1",
-    "@deepseek-ai/dsh-web": "0.2.2-rc.1",
-    "@deepseek-ai/dsh-web-fetch-http": "0.2.2-rc.1"
+    "@deepseek-ai/dsh-credentials": ">=0.2.2-rc.1 <0.3.0",
+    "@deepseek-ai/dsh-web": ">=0.2.2-rc.1 <0.3.0",
+    "@deepseek-ai/dsh-web-deepseek-api": ">=0.2.2-rc.1 <0.3.0",
+    "@deepseek-ai/dsh-web-fetch-http": ">=0.2.2-rc.1 <0.3.0"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.1.0",
@@ -98,6 +98,7 @@
     "@deepseek-ai/dsh-tool-web": "0.2.2-rc.1",
     "@deepseek-ai/dsh-tools": "0.2.2-rc.1",
     "@deepseek-ai/dsh-web": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-web-deepseek-api": "0.2.2-rc.1",
     "@deepseek-ai/dsh-web-fetch-http": "0.2.2-rc.1",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",

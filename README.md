@@ -17,6 +17,8 @@ dsh plugin --profile <name> add dsh-search-plugin
 
 通过 npm 发布版本安装和更新；修复不直接覆盖本机已安装插件。更新已经安装的包后需要重启 DSH profile，再刷新网页。仅构建本仓库不会更新已经运行的 GUI。bundle 选择 `searchProvider: codex`、`fetchProvider: search-http`，标准 base 需已有 web 服务与工具消费者；旧 `http` provider 保留，其配置不被修改，但默认路由改由本插件接管。
 
+DSH 宿主包通过 `peerDependencies` 复用运行中 DSH 的版本，兼容范围与 `engines.dsh` 一致（`>=0.2.2-rc.1 <0.3.0`）；`devDependencies` 固定的 `0.2.2-rc.1` 仅用于本仓库构建和测试。不要将这些宿主包移入 `dependencies`，否则会在 profile 中安装独立副本。
+
 ## 发布
 
 除首次发布需要本地初始化外，后续版本均通过 GitHub Actions 发布。更新包版本、完成 `pnpm check` 后，提交并推送对应的 `v<版本号>` 标签，触发 `.github/workflows/publish.yml`。工作流校验标签与包版本一致，再通过 npm Trusted Publishing 发布；不要在本地执行 `npm publish` 或为后续发布要求本地 npm 登录。
