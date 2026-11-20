@@ -7,6 +7,7 @@ export const inject = ['web']
 
 /** Live search settings. Credentials are resolved by reference for each operation. */
 export interface Config {
+  searchRouting: Volatile<'auto' | 'configured'>
   protocol: Volatile<'codex-alpha' | 'deepseek-search-api'>
   deepseekEndpoint: Volatile<string>
   deepseekCredentialRef: Volatile<string>
@@ -22,6 +23,7 @@ export interface Config {
 }
 
 export const Config = Schema.object({
+  searchRouting: Schema.union(['auto', 'configured']).default('auto').volatile(),
   protocol: Schema.union(['codex-alpha', 'deepseek-search-api']).default('codex-alpha').volatile(),
   deepseekEndpoint: Schema.string().pattern(/^https?:\/\/[^\s]+$/).default('https://api.deepseek.com/v1/tools').volatile(),
   deepseekCredentialRef: Schema.string().pattern(/^[A-Za-z_][A-Za-z0-9_]*$/).default('DEEPSEEK_API_KEY').volatile(),

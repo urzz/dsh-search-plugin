@@ -68,7 +68,7 @@ test('shipped bundle preserves preceding HTTP limits and boots its composed entr
   // The provider is activated but never searched, so no remote request is made.
   const ctx = new Context()
   ctx.provide('systemPrompt', { tools() {} })
-  ctx.provide('agents', { turnBoundaryOf: () => ({}) })
+  ctx.provide('agents', { turnBoundaryOf: () => ({}), currentInitiator: () => undefined })
   ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'danger-full-access' }) })
   const sessions = ctx.plugin(SessionStore)
   const tools = ctx.plugin(ToolsService)

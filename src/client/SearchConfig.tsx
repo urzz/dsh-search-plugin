@@ -1,12 +1,12 @@
 /** Configuration editor. Secret inputs never enter the configuration draft. */
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SearchFace } from './index.js'
 import type { LocaleKey } from './locales.js'
 
 export type Props = PropsRuntime<'plugins.row.config'> & PropsLocale<'searchPlugin'> & InjectFace<SearchFace>
-const defaults = { protocol: 'codex-alpha', authMode: 'openai', openaiProvider: 'openai', credentialRef: 'DSH_CODEX_API_KEY', endpoint: '', timeoutMs: '60000', maxResponseBytes: '2000000', maxAnswerChars: '16000', deepseekEndpoint: 'https://api.deepseek.com/v1/tools', deepseekCredentialRef: 'DEEPSEEK_API_KEY', deepseekCount: '10' }
+const defaults = { searchRouting: 'auto', protocol: 'codex-alpha', authMode: 'openai', openaiProvider: 'openai', credentialRef: 'DSH_CODEX_API_KEY', endpoint: '', timeoutMs: '60000', maxResponseBytes: '2000000', maxAnswerChars: '16000', deepseekEndpoint: 'https://api.deepseek.com/v1/tools', deepseekCredentialRef: 'DEEPSEEK_API_KEY', deepseekCount: '10' }
 type Field = keyof typeof defaults
 type Values = Record<Field, string>
 const fields = Object.keys(defaults) as Field[]
@@ -22,6 +22,7 @@ function validEndpoint(value: string) {
 /** Render a revision-fenced draft, retaining both protocols when the selection changes. */
 export function SearchConfig(props: Props) {
   const { t } = props
+  const routingHintId = useId()
   const state = props.useConfig(snapshot => snapshot)
   const credential = props.useCredential(snapshot => snapshot)
   const [draft, setDraft] = useState<{ values: Values; revision: number | undefined } | null>(null)
@@ -54,6 +55,7 @@ export function SearchConfig(props: Props) {
     }
   }
   const save = async (reset: boolean) => {
+    if (disabled || keyBusy) return
     if (conflict) { setMessage('conflict'); return }
     if (!reset) {
       const activeNumeric = deepseek ? ['deepseekCount' as const] : alphaLimits
@@ -81,9 +83,13 @@ export function SearchConfig(props: Props) {
   }
   const input = (field: Field) => <label key={field}><span>{t(field)}</span><input name={field} type={numeric.has(field) ? 'number' : 'text'} min={numeric.has(field) ? 1 : undefined} max={field === 'deepseekCount' ? 50 : undefined} step={numeric.has(field) ? 1 : undefined} value={values[field]} onChange={event => edit(field, event.target.value)} disabled={field === refField && keyBusy} /></label>
   return <div className="dsh-search-config">
+    <p className="dsh-search-hint">{t('protocolScopeHint')}</p>
     <form aria-label={t('searchSettings')} onSubmit={event => { event.preventDefault(); void save(false) }}>
       <fieldset disabled={disabled || keyBusy}>
         <legend>{t('searchSettings')}</legend>
+        <label><span>{t('searchRouting')}</span><select name="searchRouting" aria-describedby={values.searchRouting === 'auto' ? `${routingHintId} ${routingHintId}-native` : routingHintId} value={values.searchRouting} onChange={event => edit('searchRouting', event.target.value)}><option value="auto">{t('searchRoutingAuto')}</option><option value="configured">{t('searchRoutingConfigured')}</option></select></label>
+        <p id={routingHintId} className="dsh-search-hint" aria-live="polite">{t(values.searchRouting === 'auto' ? 'searchRoutingAutoHint' : 'searchRoutingConfiguredHint')}</p>
+        {values.searchRouting === 'auto' && <p id={`${routingHintId}-native`} className="dsh-search-hint">{t('nativeSearchHint')}</p>}
         <label><span>{t('protocol')}</span><select name="protocol" value={values.protocol} onChange={event => edit('protocol', event.target.value)}><option value="codex-alpha">{t('codexAlpha')}</option><option value="deepseek-search-api">{t('deepseekSearchApi')}</option></select></label>
         {!deepseek && <label><span>{t('authMode')}</span><select name="authMode" value={values.authMode} onChange={event => edit('authMode', event.target.value)}><option value="openai">{t('openai')}</option><option value="credential">{t('credential')}</option></select></label>}
         {(deepseek ? ['deepseekEndpoint', 'deepseekCredentialRef', 'deepseekCount'] as Field[] : independent ? ['endpoint', 'credentialRef'] as Field[] : ['openaiProvider'] as Field[]).map(input)}

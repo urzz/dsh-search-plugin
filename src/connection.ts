@@ -1,11 +1,17 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-settings'
 import { WebError, type WebSearchProvider, type WebSearchRequest, type WebSearchResult } from '@deepseek-ai/dsh-web'
 import type { Config } from './search-component.js'
 import type { AlphaSearchConfig } from './provider.js'
 import { searchProtocols } from './protocols.js'
+import { withDeepSeekSearch } from './native-search.js'
+
+// rc.1 tool-web supplies the route through the initiating Session; newer Hosts
+// also carry it on the search request. A model name is never a routing signal.
+type RoutedSearchRequest = WebSearchRequest & { llmProvider?: string }
 
 function fail(message: string): never {
   throw new WebError(`Web search: ${message}`, 'CODEX_CONFIGURATION_ERROR')
@@ -69,8 +75,26 @@ export class ConfiguredSearchProvider implements WebSearchProvider {
     return { endpoint, apiKey: key, ...limits }
   }
 
-  async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
+  private usesNativeSearch(route: string | undefined): boolean {
+    return this.config.searchRouting.get() === 'auto' && (route === 'deepseek-official' || route === 'deepseek-account')
+  }
+
+  async ready(llmProvider: string | undefined): Promise<boolean> {
+    if (!this.usesNativeSearch(llmProvider)) return true
+    return await withDeepSeekSearch(this.ctx, web => web.searchReady(llmProvider)) ?? false
+  }
+
+  async search(request: RoutedSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
     signal?.throwIfAborted()
+    const route = request.llmProvider ?? this.ctx.get('agents')?.currentInitiator()?.session.requestContext()?.provider
+    if (this.usesNativeSearch(route)) {
+      const result = await withDeepSeekSearch(this.ctx, web => {
+        signal?.throwIfAborted()
+        return web.search(request, signal)
+      })
+      if (!result) fail('enable and configure the built-in DeepSeek search component (web-search-deepseek)')
+      return result
+    }
     const provider = await searchProtocols[this.config.protocol.get()](this.ctx, this.config, () => this.resolve())
     signal?.throwIfAborted()
     return provider.search(request, signal)

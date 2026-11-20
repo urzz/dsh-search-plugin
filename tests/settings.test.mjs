@@ -78,6 +78,42 @@ async function host(t) {
   return { ctx, descriptor, requests, url, profile }
 }
 
+test('model routing is a live search setting and never changes the Host selection or protocol', async t => {
+  const { ctx, descriptor } = await host(t)
+  const webBefore = descriptor('web')
+  const fetchBefore = descriptor('fetch')
+  const original = descriptor('search')
+  const config = ctx.loader.resolve('include:search').fiber.effectiveConfig
+  const routingRef = config.searchRouting
+  assert.equal(original.value.searchRouting, 'auto')
+  const request = { query: 'DeepSeek model route', llmProvider: 'deepseek-official' }
+  // This fixture has no native component: auto exposes that failure, without
+  // falling back to the configured Alpha endpoint.
+  await assert.rejects(ctx.web.search(request), { code: 'CODEX_CONFIGURATION_ERROR' })
+  assert.equal(await ctx.web.searchReady('deepseek-official'), false)
+
+  await ctx.settings.mutate('search', [{ op: 'set', path: ['searchRouting'], value: 'configured' }], original.revision)
+  await ctx.loader.await()
+  assert.equal(config.searchRouting, routingRef)
+  assert.equal(routingRef.get(), 'configured')
+  assert.equal((await ctx.web.search(request)).content, answer.slice(0, 15))
+  assert.equal(await ctx.web.searchReady('deepseek-official'), true)
+  assert.equal(descriptor('search').user.searchRouting, 'configured')
+  for (const [key, value] of Object.entries(original.value)) {
+    if (key !== 'searchRouting') assert.deepEqual(descriptor('search').value[key], value)
+  }
+
+  await ctx.settings.mutate('search', [{ op: 'unset', path: ['searchRouting'] }], descriptor('search').revision)
+  await ctx.loader.await()
+  assert.equal(routingRef.get(), 'auto')
+  await assert.rejects(ctx.web.search(request), { code: 'CODEX_CONFIGURATION_ERROR' })
+  assert.equal((await ctx.web.search({ query: 'no model context' })).content, answer.slice(0, 15))
+  for (const [id, before] of [['web', webBefore], ['fetch', fetchBefore]]) {
+    const after = descriptor(id)
+    for (const field of ['value', 'base', 'user', 'revision']) assert.deepEqual(after[field], before[field])
+  }
+})
+
 for (const id of ['search', 'fetch']) {
   test(`${id} Settings saves retain live refs, update provider behavior, and unset restores the base`, async t => {
     const h = await host(t)

@@ -47,6 +47,7 @@ function harness(overrides = {}, interactive = false, withCredentials = true, fe
   // Drive the actual component handlers with persistent hook state, without a DOM dependency.
   const plugin = registration.factory(id => id === 'react' && interactive ? {
     ...require(id),
+    useId: () => 'route-hint',
     useState(initial) {
       const index = cursor++
       if (!(index in states)) states[index] = initial
@@ -95,6 +96,7 @@ function harness(overrides = {}, interactive = false, withCredentials = true, fe
         subscribe: fn => { formListeners[entry].add(fn); onForm = fn; return () => { formListeners[entry].delete(fn); onForm = undefined } },
         mutate: async (ops, revision) => {
           calls.push(['mutate', ops, revision, entry])
+          if (mutationResult instanceof Error) throw mutationResult
           if (!mutationResult || revision !== configs[entry].revision) return false
           const value = { ...configs[entry].value }
           for (const op of ops) {
@@ -171,7 +173,7 @@ function harness(overrides = {}, interactive = false, withCredentials = true, fe
   return { face, faces, configs, calls, styles, render,
     overview: (view = 'page') => renderToStaticMarkup(createElement(components.at(-1), { ...props(components.length - 1), view })),
     updateOverview: (selection, result = inventoryResult) => { web = selection; inventoryResult = result; for (const listener of settingsListeners) listener(); onInventory?.() },
-    inventoryListener: () => onInventory, renderComponent: index => renderToStaticMarkup(createElement(components[index], props(index))), field, button, change, submit, refuse: () => { mutationResult = false }, setConfig: (value, entry = 'dsh-search-plugin') => { configs[entry] = value; for (const fn of formListeners[entry]) fn() }, notify: ref => onCredential?.(ref), formChanged: () => onForm?.(), dispose: () => { for (const cleanup of cleanups.reverse()) cleanup() } }
+    inventoryListener: () => onInventory, renderComponent: index => renderToStaticMarkup(createElement(components[index], props(index))), field, button, change, submit, refuse: error => { mutationResult = error ?? false }, setConfig: (value, entry = 'dsh-search-plugin') => { configs[entry] = value; for (const fn of formListeners[entry]) fn() }, notify: ref => onCredential?.(ref), formChanged: () => onForm?.(), dispose: () => { for (const cleanup of cleanups.reverse()) cleanup() } }
 }
 
 test('shared root overview remains available without credentials and with both provider rows disabled', async () => {
@@ -189,7 +191,9 @@ test('shared root overview remains available without credentials and with both p
   assert.equal((html.match(/routedElsewhere/g) || []).length, 2)
   assert.match(html, /sessionQueryRow<\/dt><dd>rowEnabled/)
   assert.match(html, /sessionQueryHint/)
-  assert.doesNotMatch(html, /<form|<input|credentials/)
+  assert.doesNotMatch(html, /<form|<input|<select|credentials/)
+  assert.deepEqual(Object.keys(app.faces.at(-1).hooks), ['settings', 'providerRows'])
+  assert.equal(app.faces.at(-1).mutateWebConfig, undefined)
   assert.equal(app.overview('summary'), 'description')
   app.updateOverview({ searchProvider: 'codex', fetchProvider: 'search-http' })
   await tick()
@@ -217,6 +221,100 @@ test('overview distinguishes inventory errors, missing rows and absent routing',
   assert.match(app.overview(), /rowUnavailable/)
   assert.match(app.overview(), /unavailable/)
   assert.doesNotMatch(app.overview(), /routedHere|routedElsewhere/)
+  app.dispose()
+})
+
+test('overview labels Host automatic selection separately from plugin routing and stays read-only', () => {
+  const app = harness()
+  app.updateOverview({ searchProvider: null, fetchProvider: 'search-http' })
+  assert.match(app.overview(), /<code>hostAutoSelection<\/code>/)
+  assert.doesNotMatch(app.overview(), /<form|<select|searchRoutingAuto/)
+  app.updateOverview({ searchProvider: '', fetchProvider: 'search-http' })
+  assert.match(app.overview(), /<code><\/code>/)
+  assert.doesNotMatch(app.overview(), /hostAutoSelection/)
+  assert.equal(app.calls.some(call => call[0] === 'mutate'), false)
+  app.dispose()
+})
+
+test('auto and configured routing save only the search component and retain both protocol configurations', async () => {
+  for (const protocol of ['codex-alpha', 'deepseek-search-api']) {
+    const app = harness({}, true)
+    const config = app.configs['dsh-search-plugin']
+    const value = { ...config.value, protocol, timeoutMs: 61000, maxResponseBytes: 2100000, maxAnswerChars: 17000, openaiProvider: 'openai-work', deepseekEndpoint: 'https://deepseek.example.test/v1/tools', deepseekCredentialRef: 'DEEPSEEK_CUSTOM', deepseekCount: 20 }
+    app.setConfig({ ...config, value })
+    const fetchBefore = structuredClone(app.configs['dsh-search-fetch'])
+    assert.equal(app.field('searchRouting').props.value, 'auto')
+    assert.equal(app.field('searchRouting').props['aria-describedby'], 'route-hint route-hint-native')
+    assert.match(app.render(), /id="route-hint"[^>]*>searchRoutingAutoHint/)
+    assert.match(app.render(), /id="route-hint-native"[^>]*>nativeSearchHint/)
+    assert.equal(app.button('save').props.disabled, true)
+    for (const searchRouting of ['configured', 'auto']) {
+      const revision = app.configs['dsh-search-plugin'].revision
+      app.change('searchRouting', searchRouting)
+      if (searchRouting === 'configured') {
+        assert.equal(app.field('searchRouting').props['aria-describedby'], 'route-hint')
+        assert.match(app.render(), /id="route-hint"[^>]*>searchRoutingConfiguredHint/)
+        assert.doesNotMatch(app.render(), /nativeSearchHint/)
+      }
+      await app.submit()
+      const call = app.calls.filter(call => call[0] === 'mutate').at(-1)
+      assert.deepEqual(JSON.parse(JSON.stringify(call)), ['mutate', [{ op: 'set', path: ['searchRouting'], value: searchRouting }], revision, 'dsh-search-plugin'])
+      assert.deepEqual(app.configs['dsh-search-plugin'].value, { ...value, searchRouting })
+      assert.deepEqual(app.configs['dsh-search-fetch'], fetchBefore)
+      assert.equal(app.button('save').props.disabled, true)
+    }
+    assert.match(app.overview(), /<code>codex<\/code>/)
+    assert.match(app.overview(), /<code>search-http<\/code>/)
+    assert.equal(app.calls.some(call => call[0] === 'set' || call[0] === 'unset'), false, 'routing never writes credentials')
+    app.dispose()
+  }
+})
+
+test('search routing retains rejected drafts and fences shared configuration conflicts', async () => {
+  for (const failure of [undefined, new Error('transport failed')]) {
+    const app = harness({}, true)
+    app.change('searchRouting', 'configured')
+    app.refuse(failure)
+    await app.submit()
+    assert.match(app.render(), /role="status">failed/)
+    assert.equal(app.field('searchRouting').props.value, 'configured')
+    assert.equal(app.configs['dsh-search-plugin'].value.searchRouting, undefined)
+    const current = app.configs['dsh-search-plugin']
+    app.setConfig({ ...current, value: { ...current.value, searchRouting: 'auto', protocol: 'deepseek-search-api' }, revision: current.revision + 1 })
+    assert.equal(app.field('searchRouting').props.value, 'configured')
+    assert.equal(app.button('save').props.disabled, true)
+    assert.equal(app.button('reset').props.disabled, true)
+    assert.match(app.render(), /role="alert">conflict/)
+    await app.submit()
+    app.button('reset').props.onClick()
+    await tick()
+    assert.equal(app.calls.filter(call => call[0] === 'mutate').length, 1)
+    app.button('discard').props.onClick()
+    assert.equal(app.field('searchRouting').props.value, 'auto')
+    assert.equal(app.field('protocol').props.value, 'deepseek-search-api')
+    assert.doesNotMatch(app.render(), /role="alert">conflict|role="status">failed/)
+    app.dispose()
+  }
+})
+
+test('search routing shares read-only, loading and unavailable form states', async () => {
+  const app = harness({}, true)
+  app.change('searchRouting', 'configured')
+  app.setConfig({ ...app.configs['dsh-search-plugin'], writable: false })
+  assert.match(app.render(), /<fieldset disabled=""/)
+  assert.match(app.render(), /role="status">readOnly/)
+  assert.equal(app.button('save').props.disabled, true)
+  assert.equal(app.button('reset').props.disabled, true)
+  await app.submit()
+  app.button('reset').props.onClick()
+  await tick()
+  assert.equal(app.calls.some(call => call[0] === 'mutate'), false)
+  assert.equal(app.field('searchRouting').props.value, 'configured')
+  for (const status of ['loading', 'unavailable']) {
+    app.setConfig({ status, writable: false })
+    assert.equal(app.field('searchRouting'), undefined)
+    assert.match(app.render(), new RegExp(`role="status">${status}`))
+  }
   app.dispose()
 })
 
@@ -342,8 +440,9 @@ test('credential source fences stale requests and late answers after disposal', 
   assert.equal(pending.length, 3)
 })
 
-test('protocol switching preserves both drafts and saves them atomically without clearing hidden values', async () => {
+test('protocol switching preserves both drafts and saves them atomically with routing without clearing hidden values', async () => {
   const app = harness({}, true)
+  app.change('searchRouting', 'configured')
   app.change('endpoint', 'https://alpha.test/search')
   app.change('protocol', 'deepseek-search-api')
   assert.equal(app.field('endpoint'), undefined)
@@ -360,7 +459,7 @@ test('protocol switching preserves both drafts and saves them atomically without
   const write = app.calls.find(call => call[0] === 'mutate')
   assert.equal(write[2], 7)
   const values = Object.fromEntries(write[1].map(op => [op.path[0], op.value]))
-  assert.deepEqual(values, { protocol: 'deepseek-search-api', endpoint: 'https://alpha.test/search', deepseekEndpoint: 'https://deepseek.test/v1/tools', deepseekCount: 25 })
+  assert.deepEqual(values, { searchRouting: 'configured', protocol: 'deepseek-search-api', endpoint: 'https://alpha.test/search', deepseekEndpoint: 'https://deepseek.test/v1/tools', deepseekCount: 25 })
   app.dispose()
 })
 
@@ -427,7 +526,7 @@ test('save validation, refusal, conflict discard and reset use real action handl
   const reset = app.calls.filter(call => call[0] === 'mutate').at(-1)
   assert.equal(reset[2], 8)
   assert.ok(reset[1].every(op => op.op === 'unset'))
-  for (const field of ['protocol', 'endpoint', 'deepseekEndpoint', 'deepseekCredentialRef', 'deepseekCount']) {
+  for (const field of ['searchRouting', 'protocol', 'endpoint', 'deepseekEndpoint', 'deepseekCredentialRef', 'deepseekCount']) {
     assert.ok(reset[1].some(op => op.path[0] === field))
   }
   app.dispose()

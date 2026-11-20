@@ -19,7 +19,7 @@ export function Overview(props: Props) {
   const settings = props.useSettings(snapshot => snapshot)
   const rows = props.useProviderRows(snapshot => snapshot)
   if (props.view === 'summary') return t('description')
-  const web = settings.view?.namespaces.find(section => section.ns === 'web')?.value as { searchProvider?: string; fetchProvider?: string } | undefined
+  const web = settings.view?.namespaces.find(section => section.ns === 'web')?.value as { searchProvider?: string | null; fetchProvider?: string | null } | undefined
   return <section className="dsh-search-config" aria-label={t('overview')}>
     <p className="dsh-search-hint">{t('sharedHint')}</p>
     <h3>{t('overview')}</h3>
@@ -30,11 +30,11 @@ export function Overview(props: Props) {
         const selected = provider === (kind === 'search' ? 'codex' : 'search-http')
         return <div key={kind}>
           <dt>{t(kind === 'search' ? 'effectiveSearchProvider' : 'effectiveFetchProvider')}</dt>
-          <dd><code>{provider || t(!settings.view ? 'loading' : web ? 'providerUnselected' : 'unavailable')}</code></dd>
+          <dd><code>{provider ?? t(!settings.view ? 'loading' : !web ? 'unavailable' : kind === 'search' ? 'hostAutoSelection' : 'providerUnselected')}</code></dd>
           <dt>{t(kind === 'search' ? 'searchRow' : 'fetchRow')}</dt>
           <dd>{t(rows.status === 'loading' ? 'loading' : rows.status === 'error' ? 'overviewRowsError' : rows[kind] === undefined ? 'rowUnavailable' : rows[kind] ? 'rowEnabled' : 'rowDisabled')}</dd>
           <dt>{t('routing')}</dt>
-          <dd>{t(!web ? 'unavailable' : !provider ? 'providerUnselected' : selected ? 'routedHere' : 'routedElsewhere')}</dd>
+          <dd>{t(!web ? 'unavailable' : provider == null ? kind === 'search' ? 'hostAutoSelection' : 'providerUnselected' : selected ? 'routedHere' : 'routedElsewhere')}</dd>
         </div>
       })}
       <div>
