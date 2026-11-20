@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Web enhancement",
-    "description": "Shared configuration and status for web search and fetch providers."
+    "title": "Information retrieval enhancement",
+    "description": "Web search, fetch and cross-workspace session query status and configuration."
   }
 }

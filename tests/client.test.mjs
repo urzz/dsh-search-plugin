@@ -32,6 +32,7 @@ function harness(overrides = {}, interactive = false, withCredentials = true, fe
   let inventoryResult = { ok: true, value: { entries: [
     { entryId: 'dsh-search-plugin', moduleName: 'dsh-search-plugin/search', enabled: true },
     { entryId: 'dsh-search-fetch', moduleName: 'dsh-search-plugin/fetch', enabled: true },
+    { entryId: 'dsh-search-session-query-tool', moduleName: 'dsh-search-plugin/session-query', enabled: true },
   ] } }
   let web = { searchProvider: 'codex', fetchProvider: 'search-http' }
   const settingsListeners = new Set()
@@ -178,6 +179,7 @@ test('shared root overview remains available without credentials and with both p
   app.updateOverview({ searchProvider: 'deepseek-search-api', fetchProvider: 'http' }, { ok: true, value: { entries: [
     { entryId: 'dsh-search-plugin', moduleName: 'dsh-search-plugin/search', enabled: false },
     { entryId: 'dsh-search-fetch', moduleName: 'dsh-search-plugin/fetch', enabled: false },
+    { entryId: 'dsh-search-session-query-tool', moduleName: 'dsh-search-plugin/session-query', enabled: true },
   ] } })
   await tick()
   const html = app.overview()
@@ -185,12 +187,20 @@ test('shared root overview remains available without credentials and with both p
   assert.match(html, /<code>http<\/code>/)
   assert.equal((html.match(/rowDisabled/g) || []).length, 2)
   assert.equal((html.match(/routedElsewhere/g) || []).length, 2)
+  assert.match(html, /sessionQueryRow<\/dt><dd>rowEnabled/)
+  assert.match(html, /sessionQueryHint/)
   assert.doesNotMatch(html, /<form|<input|credentials/)
   assert.equal(app.overview('summary'), 'description')
   app.updateOverview({ searchProvider: 'codex', fetchProvider: 'search-http' })
   await tick()
   assert.equal((app.overview().match(/routedHere/g) || []).length, 2)
   assert.equal((app.overview().match(/rowDisabled/g) || []).length, 2, 'selection never implies enablement')
+  app.updateOverview({}, { ok: true, value: { entries: [
+    { entryId: 'dsh-search-session-query-tool', moduleName: 'dsh-search-plugin/session-query', enabled: false },
+  ] } })
+  await tick()
+  assert.match(app.overview(), /sessionQueryRow<\/dt><dd>rowDisabled/)
+  assert.doesNotMatch(app.overview(), /routedHere|routedElsewhere/)
   app.dispose()
   assert.equal(app.inventoryListener(), undefined)
 })

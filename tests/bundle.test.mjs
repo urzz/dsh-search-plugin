@@ -7,7 +7,10 @@ import { createServer } from 'node:http'
 import * as searchComponent from '../lib/search-component.js'
 import * as fetchComponent from '../lib/fetch-component.js'
 import { Context } from '@deepseek-ai/cordis'
-import Loader from '@deepseek-ai/cordis-plugin-loader'
+import Loader, { Group } from '@deepseek-ai/cordis-plugin-loader'
+import { SessionStore } from '@deepseek-ai/dsh-session'
+import SqliteSessionQuery from '@deepseek-ai/dsh-session-query-sqlite'
+import { ToolsService } from '@deepseek-ai/dsh-tools'
 import { bundlePatchPaths, composeEntries, loadOverlayPatches, readPluginMeta } from '@deepseek-ai/dsh-app-boot'
 
 const require = createRequire(import.meta.url)
@@ -16,15 +19,15 @@ const basePatchURL = new URL('./fixtures/bundle-base.patch.yml', import.meta.url
 
 test('official metadata resolver reads exported titles and descriptions without executing the plugin', () => {
   const meta = readPluginMeta('dsh-search-plugin', import.meta.url)
-  assert.equal(meta.title.zh, '联网增强')
-  assert.equal(meta.title.en, 'Web enhancement')
-  for (const [component, title] of [['search', '搜索增强'], ['fetch', 'Fetch增强']]) {
+  assert.equal(meta.title.zh, '信息检索增强')
+  assert.equal(meta.title.en, 'Information retrieval enhancement')
+  for (const [component, title] of [['search', '搜索增强'], ['fetch', 'Fetch增强'], ['session-query', '跨工作区会话查询']]) {
     const metadata = readPluginMeta(`dsh-search-plugin/${component}`, import.meta.url)
     assert.equal(metadata.title.zh, title)
     assert.equal(metadata.error, undefined)
   }
-  assert.equal(meta.description.zh, '搜索增强与 Fetch 增强的共享配置和状态界面。')
-  assert.equal(meta.description.en, 'Shared configuration and status for web search and fetch providers.')
+  assert.equal(meta.description.zh, '搜索增强、Fetch 增强与跨工作区会话查询的配置和状态界面。')
+  assert.equal(meta.description.en, 'Web search, fetch and cross-workspace session query status and configuration.')
 })
 
 function assertEvaluated(value) {
@@ -51,6 +54,10 @@ test('shipped bundle preserves preceding HTTP limits and boots its composed entr
   const http = entries.find(entry => entry.id === 'web-fetch-http')
   assert.deepEqual(http.config, previousHttp.config, 'search must not replace an earlier bundle\'s HTTP policy')
   assert.equal(entries.filter(entry => entry.id === 'web-fetch-http').length, 1)
+  const standalone = composeEntries([loadOverlayPatches('bundle-test', fileURLToPath(new URL('session-query.patch.yml', packageURL)))])
+  assert.equal(standalone[0].config[0].name, new URL('lib/session-query.js', packageURL).href)
+  standalone[0].config[0].name = 'dsh-search-plugin/session-query'
+  assert.deepEqual(entries.find(entry => entry.id === 'dsh-search-session-query'), standalone[0], 'query groups differ only in module resolution')
   const uiEntry = entries.find(entry => entry.id === 'dsh-search-ui')
   assert.equal(uiEntry.name, manifest.name, 'browser discovery requires a bare-package entry')
   assert.equal(uiEntry.config.uiOnly, true, 'the browser carrier must not register providers')
@@ -60,6 +67,14 @@ test('shipped bundle preserves preceding HTTP limits and boots its composed entr
   // Scope !!js process.env to synthetic values, never the developer's real keys.
   // The provider is activated but never searched, so no remote request is made.
   const ctx = new Context()
+  ctx.provide('systemPrompt', { tools() {} })
+  ctx.provide('agents', { turnBoundaryOf: () => ({}) })
+  ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'danger-full-access' }) })
+  const sessions = ctx.plugin(SessionStore)
+  const tools = ctx.plugin(ToolsService)
+  const nativeQuery = ctx.plugin(SqliteSessionQuery, { path: ':memory:', openAt: 'never' })
+  await Promise.all([sessions.await(), tools.await(), nativeQuery.await()])
+  const rootQuery = ctx.sessionQuery
   ctx.process = { env: {
     DSH_BUNDLE_TEST_USER_AGENT: 'dsh-bundle-test-agent',
     DSH_CODEX_ENDPOINT: 'https://bundle-test.invalid/v1/alpha/search',
@@ -67,24 +82,29 @@ test('shipped bundle preserves preceding HTTP limits and boots its composed entr
   } }
   const loaderFiber = await ctx.plugin(Loader, { baseUrl: packageURL.href })
   const loader = ctx.get('loader')
+  loader.builtins.group = Group
   t.after(async () => {
     await loader.root.update([])
     await loader.await()
     await loaderFiber.dispose()
+    await nativeQuery.dispose()
+    await tools.dispose()
+    await sessions.dispose()
   })
   // Normal Node resolution supplies the compiled self package and official
   // plugins; only the external package-name resolution is converted to URLs.
-  const mounted = entries.map(entry => ({
-    ...entry,
-    name: entry.name === manifest.name
-      ? new URL(manifest.main, packageURL).href
-      : pathToFileURL(require.resolve(entry.name)).href,
-  }))
+  const resolveEntry = entry => entry.group
+    ? { ...entry, config: entry.config.map(resolveEntry) }
+    : { ...entry, name: entry.name === manifest.name
+        ? new URL(manifest.main, packageURL).href
+        : pathToFileURL(require.resolve(entry.name)).href }
+  const mounted = entries.map(resolveEntry)
   await loader.root.update(mounted)
   await loader.await()
   for (const entry of loader.entries()) {
+    await entry.fiber.await()
     assert.equal(entry.fiber?.state, 2, `${entry.id} activates through the real Loader`)
-    assertEvaluated(entry.fiber.effectiveConfig)
+    if (!entry.options.group) assertEvaluated(entry.fiber.effectiveConfig)
   }
   const searchConfig = loader.resolve('dsh-search-plugin').fiber.effectiveConfig
   assert.equal(Object.hasOwn(searchConfig, 'model'), false)
@@ -116,28 +136,53 @@ test('shipped bundle preserves preceding HTTP limits and boots its composed entr
   await loader.update('dsh-search-plugin', { config: { authMode: 'credential', endpoint: url, apiKey: 'test' } })
   await loader.update('dsh-search-fetch', { config: { fetchAllowedCidrs: ['127.0.0.0/8'], fetchMaxContentChars: 11 } })
   await loader.await()
+  const caller = ctx.sessions.create('default-bundle-caller', { meta: { cwd: '/workspace/a' } })
+  const other = ctx.sessions.create('default-bundle-other', { meta: { cwd: '/workspace/b' } })
+  other.append('user/message', {
+    id: 'default-message', role: 'user', source: { kind: 'user' },
+    content: [{ type: 'text', text: 'default bundle session marker' }],
+  }, { surfaceOp: 'append' })
+  const queryWorks = async () => {
+    assert.equal(ctx.sessionQuery.config.openAt, 'never', 'native root query remains unchanged')
+    const result = JSON.parse(await ctx.tools.get('session_search_enhance').execute({ query: 'session marker' }, {
+      agent: { session: caller }, callId: 'default-bundle-call', signal: new AbortController().signal,
+    }))
+    assert.deepEqual(result.items.map(item => item.header.id), ['default-bundle-other'])
+    await assert.rejects(rootQuery.searchSessions({ query: 'session marker' }), { code: 'SESSION_QUERY_SEARCH_DISABLED' })
+  }
   const service = ctx.get('web')
   const fetchWorks = async () => assert.equal((await service.fetch({ url })).body.content, 'Independent')
   const searchWorks = async () => assert.equal((await service.search({ query: 'test' })).content, 'Independent search works')
   await fetchWorks()
   await searchWorks()
+  await queryWorks()
 
   await loader.update('dsh-search-plugin', { disabled: true })
   await loader.await()
   assert.equal(loader.resolve('dsh-search-fetch').fiber.state, 2)
   assert.equal(loader.resolve('dsh-search-ui').fiber.state, 2, 'configuration UI survives search shutdown')
   await fetchWorks()
+  await queryWorks()
   await assert.rejects(service.search({ query: 'disabled' }), error => error.code === 'WEB_PROVIDER_CONFIGURED_MISSING')
   await loader.update('dsh-search-plugin', { disabled: false })
   await loader.update('dsh-search-fetch', { disabled: true })
   await loader.await()
   assert.equal(loader.resolve('dsh-search-ui').fiber.state, 2, 'configuration UI survives fetch shutdown')
   await searchWorks()
+  await queryWorks()
   await assert.rejects(service.fetch({ url }), error => error.code === 'WEB_PROVIDER_CONFIGURED_MISSING')
   await loader.update('dsh-search-fetch', { disabled: false })
   await loader.await()
   await fetchWorks()
-
+  await loader.update('dsh-search-session-query', { disabled: true })
+  await loader.await()
+  assert.equal(ctx.tools.get('session_query_enhance'), undefined)
+  assert.equal(ctx.sessionQuery.config.openAt, 'never')
+  await searchWorks()
+  await fetchWorks()
+  await loader.update('dsh-search-session-query', { disabled: false })
+  await loader.await()
+  await queryWorks()
 })
 
 for (const component of ['search', 'fetch']) {

@@ -18,3 +18,12 @@
         apiKey: !!js process.env.DSH_CODEX_API_KEY
     - id: dsh-search-fetch
       name: dsh-search-plugin/fetch
+    - id: dsh-search-session-query
+      name: cordis:group
+      group: true
+      isolate:
+        sessionQuery: true
+      config:
+        - id: dsh-search-session-query-tool
+          name: dsh-search-plugin/session-query
+          config: {}

@@ -114,7 +114,7 @@ function registerOverview(ctx: Context): void {
         if (disposed || request !== sequence) return
         if (!result.ok) { publish({ status: 'error' }); return }
         const row = (id: string, moduleName: string) => result.value.entries.find(entry => entry.entryId === id && entry.moduleName === moduleName)?.enabled
-        publish({ status: 'ready', search: row('dsh-search-plugin', 'dsh-search-plugin/search'), fetch: row('dsh-search-fetch', 'dsh-search-plugin/fetch') })
+        publish({ status: 'ready', search: row('dsh-search-plugin', 'dsh-search-plugin/search'), fetch: row('dsh-search-fetch', 'dsh-search-plugin/fetch'), sessionQuery: row('dsh-search-session-query-tool', 'dsh-search-plugin/session-query') })
       }, () => { if (!disposed && request === sequence) publish({ status: 'error' }) })
     }
     refreshRows = refresh

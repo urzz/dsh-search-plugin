@@ -1,7 +1,8 @@
 /** Typed copy for the search configuration page. */
 export const en = {
-  title: 'Web enhancement', description: 'Shared configuration and status for web search and fetch providers.',
-  overview: 'Configuration status', sharedHint: 'This shared interface stays available when the search or fetch provider row is disabled. Configure each provider from its own row.',
+  title: 'Information retrieval enhancement', description: 'Web search, fetch and cross-workspace session query status and configuration.',
+  overview: 'Configuration status', sharedHint: 'This shared overview stays available when components are disabled. Configure search and fetch from their rows; configure session query timeoutMs in YAML.',
+  sessionQueryRow: 'Session query component', sessionQueryHint: 'Read-only history tools use an isolated native backend, independently of Web providers and credentials. Configure timeoutMs in YAML.',
   effectiveSearchProvider: 'Effective web.searchProvider', effectiveFetchProvider: 'Effective web.fetchProvider',
   searchRow: 'Search provider row', fetchRow: 'Fetch provider row', rowEnabled: 'Enabled', rowDisabled: 'Disabled', rowUnavailable: 'Row is not present in the Host inventory.',
   routing: 'Routing', routedHere: 'Selected provider belongs to this bundle.', routedElsewhere: 'Routed to another provider.', providerUnselected: 'No provider selected.',
@@ -34,8 +35,9 @@ export const en = {
 } as const
 export type LocaleKey = keyof typeof en
 export const zh: Record<LocaleKey, string> = {
-  title: '联网增强', description: '搜索增强与 Fetch 增强的共享配置和状态界面。',
-  overview: '配置状态概览', sharedHint: '搜索或 Fetch 提供方行停用后，此共享界面仍可使用。各提供方的配置请从对应行打开。',
+  title: '信息检索增强', description: '搜索增强、Fetch 增强与跨工作区会话查询的配置和状态界面。',
+  overview: '配置状态概览', sharedHint: '组件停用后，此共享概览仍可使用。搜索与 Fetch 配置请从对应行打开；会话查询通过 YAML 配置 timeoutMs。',
+  sessionQueryRow: '跨工作区会话查询组件', sessionQueryHint: '只读历史工具使用独立原生后端，不依赖 Web 提供方或凭据；timeoutMs 通过 YAML 配置。',
   effectiveSearchProvider: '实际生效的 web.searchProvider', effectiveFetchProvider: '实际生效的 web.fetchProvider',
   searchRow: '搜索提供方行', fetchRow: 'Fetch 提供方行', rowEnabled: '已启用', rowDisabled: '已停用', rowUnavailable: '主机清单中不存在此行。',
   routing: '路由状态', routedHere: '已选择本插件包的提供方。', routedElsewhere: '已路由至其他提供方。', providerUnselected: '未选择提供方。',

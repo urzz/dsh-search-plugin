@@ -1,0 +1,12 @@
+# Query-only overlay: no web route overrides, providers, UI carrier or credentials.
+# Load instead of cordis.patch.yml when only session history tools are wanted.
+- insert:
+    - id: dsh-search-session-query
+      name: cordis:group
+      group: true
+      isolate:
+        sessionQuery: true
+      config:
+        - id: dsh-search-session-query-tool
+          name: ./lib/session-query.js
+          config: {}

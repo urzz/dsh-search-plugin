@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "联网增强",
-    "description": "搜索增强与 Fetch 增强的共享配置和状态界面。"
+    "title": "信息检索增强",
+    "description": "搜索增强、Fetch 增强与跨工作区会话查询的配置和状态界面。"
   }
 }

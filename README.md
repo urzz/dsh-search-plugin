@@ -1,10 +1,11 @@
-# 联网增强
+# 信息检索增强
 
-面向 **DSH 0.2.2-rc.1** 的 TypeScript ESM 插件。复用官方 `web_search`、`web_fetch` 工具，通过实时配置选择搜索协议，增强本机 HTTP 抓取的地址授权。设计参考 [dsh-tool-web-enhanced](https://github.com/Yurzi/dsh-tool-web-enhanced)，本仓库实现仅覆盖 Alpha Search、DeepSeek Search API 与本机抓取。
+面向 **DSH 0.2.2-rc.1** 的 TypeScript ESM 插件，为 Agent 的分析与决策提供 Web 检索、网页抓取与跨工作区会话查询。Web 能力复用官方 `web_search`、`web_fetch` 工具，通过实时配置选择搜索协议，增强本机 HTTP 抓取的地址授权；设计参考 [dsh-tool-web-enhanced](https://github.com/Yurzi/dsh-tool-web-enhanced)，覆盖 Alpha Search、DeepSeek Search API 与本机抓取。会话查询通过原生只读服务读取当前实例可见的历史。
 
 ```text
 web_search → ctx.web → codex（稳定路由）→ protocol factory → Alpha / DeepSeek Search API
 web_fetch  → ctx.web → search-http → 初始 URL / DNS 地址预检 → 官方 HttpFetchProvider
+session_*_enhance → 独立 sessionQuery → 原生 SQLite / 活动与持久化会话
 ```
 
 ## 构建与安装
@@ -15,7 +16,7 @@ pnpm check
 dsh plugin --profile <name> add dsh-search-plugin
 ```
 
-通过 npm 发布版本安装和更新；修复不直接覆盖本机已安装插件。更新已经安装的包后需要重启 DSH profile，再刷新网页。仅构建本仓库不会更新已经运行的 GUI。bundle 选择 `searchProvider: codex`、`fetchProvider: search-http`，标准 base 需已有 web 服务与工具消费者；旧 `http` provider 保留，其配置不被修改，但默认路由改由本插件接管。
+通过 npm 发布版本安装和更新；修复不直接覆盖本机已安装插件。更新已经安装的包后需要重启 DSH profile，再刷新网页。仅构建本仓库不会更新已经运行的 GUI。默认 bundle 同时加载三项能力，并选择 `searchProvider: codex`、`fetchProvider: search-http`，标准 base 需已有 web 服务与工具消费者；旧 `http` provider 保留，其配置不被修改，但默认路由改由本插件接管。
 
 DSH 宿主包通过 `peerDependencies` 复用运行中 DSH 的版本，兼容范围与 `engines.dsh` 一致（`>=0.2.2-rc.1 <0.3.0`）；`devDependencies` 固定的 `0.2.2-rc.1` 仅用于本仓库构建和测试。不要将这些宿主包移入 `dependencies`，否则会在 profile 中安装独立副本。
 
@@ -25,16 +26,19 @@ DSH 宿主包通过 `peerDependencies` 复用运行中 DSH 的版本，兼容范
 
 ## 配置 UI
 
-进入 **插件 → 联网增强 → 组件**，分别打开 **搜索增强** 或 **Fetch增强** 的配置。包内的 **联网增强** 提供只读状态概览，**搜索增强** 和 **Fetch增强** 各自提供配置表单。
+进入 **插件 → 信息检索增强 → 组件**，分别打开 **搜索增强** 或 **Fetch增强** 的配置。包内的 **信息检索增强** 提供三项能力的只读状态概览；**搜索增强** 和 **Fetch增强** 各自提供配置表单，**跨工作区会话查询** 的超时通过 YAML 配置。
 
-`dsh-search-ui` 显示为 **联网增强**，负责加载两个配置页面和生效状态概览，不注册 Provider；请保持启用。概览展示搜索与抓取的实际 Provider、组件启停状态及路由是否被其他配置覆盖。DSH 从包根入口发现浏览器模块，因此它不随搜索或 Fetch 中任一组件的停用而卸载。
+`dsh-search-ui` 显示为 **信息检索增强**，负责加载两个 Web 配置页面和三项能力的状态概览，不注册 Provider；使用默认 bundle 时请保持启用。概览展示搜索与抓取的实际 Provider、组件启停状态及路由是否被其他配置覆盖；会话查询单独展示启停状态。DSH 从包根入口发现浏览器模块，因此它不随任一能力组件的停用而卸载。
 
-两个增强组件各自注册 Provider、持有配置 schema 和 ConfigForms revision，仅依赖官方 `web` 服务，互不提供或消费运行服务。可以单独启用、停用、配置与重置，关闭搜索增强后 Fetch增强仍可抓取，反之亦然。关闭某组件后，该能力的已配置路由会报 Provider 缺失，不会静默切换到其他实现。
+两个 Web 增强组件各自注册 Provider、持有配置 schema 和 ConfigForms revision，仅依赖官方 `web` 服务，互不提供或消费运行服务。可以单独启用、停用、配置与重置，关闭搜索增强后 Fetch增强仍可抓取，反之亦然。关闭某组件后，该能力的已配置路由会报 Provider 缺失，不会静默切换到其他实现。
 
 | 组件 | 配置 entry ID | Provider | 配置范围 |
 | --- | --- | --- | --- |
 | 搜索增强 | `dsh-search-plugin` | `codex` | 搜索协议、端点、凭据引用、搜索限制 |
 | Fetch增强 | `dsh-search-fetch` | `search-http` | CIDR 授权、抓取超时、响应与正文限制 |
+| 跨工作区会话查询 | `dsh-search-session-query-tool` | 独立原生 `sessionQuery` | YAML `timeoutMs`，默认 `30000` ms |
+
+会话查询使用独立 group `dsh-search-session-query` 隔离后端，不依赖 Web 或凭据。默认 bundle 内三项能力可分别启停；停用 Web 组件不会撤销默认路由。
 
 ### 从 0.2.3 及之前版本升级
 
@@ -58,6 +62,12 @@ DSH 宿主包通过 `peerDependencies` 复用运行中 DSH 的版本，兼容范
 - 网页抓取配置包含 CIDR 多行授权、超时与正文限制。按实际网络环境手动填写 CIDR，不提供预设网段按钮。
 - 保存使用官方 ConfigForms 与 revision 冲突检查，支持只读与失败提示。
 - 密钥走官方 Credentials API 单独保存、删除和刷新状态；不回显、不放入公开配置和浏览器持久存储。删除托管值后，环境变量等其他来源仍可能提供同名凭据。
+
+## 会话查询迁移
+
+从 `dsh-plugin-enhance/session-query` 迁入时，请先停用旧查询组件，再迁移 group / 子 entry 的 `disabled` 与显式 `timeoutMs`，避免重复注册同名工具。三个工具的名称、参数、输出与授权规则保持不变，旧模块不提供转发别名。
+
+[迁移指南](docs/migration-session-query.md)包含新旧 ID 对照、默认 bundle 与仅查询加载方式。只需会话检索时使用包内 [session-query.patch.yml](session-query.patch.yml)，不启用默认 bundle，便不会接管 `codex` / `search-http` Web 路由。具体操作见[查询用法](docs/session-query.md)。升级前请确认目标版本包含该迁移。
 
 ## 搜索配置
 
@@ -111,4 +121,4 @@ fetchAllowedCidrs:
 
 ## 验证
 
-`pnpm check` 包含类型检查、构建、官方 Loader 集成、协议切换、凭据隔离、UI 与抓取安全测试。分层配置测试使用真实 Settings 和临时 profile，验证保存与撤销覆盖、实时引用保持、无效配置拒绝后文件及 revision 不变；rc.1 抓取测试覆盖初始 DNS 预检、超时取消及独立解析的边界。真实服务 E2E 需要显式开启现有 `DSH_SEARCH_E2E*` 环境选项，可能产生费用；本地通过不等同于在线凭据或当前 GUI 的验收。
+`pnpm check` 包含类型检查、构建、官方 Loader 集成、协议切换、凭据隔离、UI 与抓取安全测试，以及基于临时原生 JSONL/SQLite 夹具的会话查询、权限边界、冷会话只读和独立入口测试。`npm pack --dry-run` 可检查入口、声明、元数据和两个 patch 的发布清单。分层配置测试使用真实 Settings 和临时 profile，验证保存与撤销覆盖、实时引用保持、无效配置拒绝后文件及 revision 不变；rc.1 抓取测试覆盖初始 DNS 预检、超时取消及独立解析的边界。真实服务 E2E 需要显式开启现有 `DSH_SEARCH_E2E*` 环境选项，可能产生费用；本地通过不等同于在线凭据或当前 GUI 的验收。

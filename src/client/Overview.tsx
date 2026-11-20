@@ -6,6 +6,7 @@ export interface ProviderRows {
   status: 'loading' | 'ready' | 'error' | 'unavailable'
   search?: boolean
   fetch?: boolean
+  sessionQuery?: boolean
 }
 export interface OverviewFace {
   hooks: { settings: SettingsDescribeFace; providerRows: HostObservable<ProviderRows> }
@@ -36,7 +37,12 @@ export function Overview(props: Props) {
           <dd>{t(!web ? 'unavailable' : !provider ? 'providerUnselected' : selected ? 'routedHere' : 'routedElsewhere')}</dd>
         </div>
       })}
+      <div>
+        <dt>{t('sessionQueryRow')}</dt>
+        <dd>{t(rows.status === 'loading' ? 'loading' : rows.status === 'error' ? 'overviewRowsError' : rows.sessionQuery === undefined ? 'rowUnavailable' : rows.sessionQuery ? 'rowEnabled' : 'rowDisabled')}</dd>
+      </div>
     </dl>
+    <p className="dsh-search-hint">{t('sessionQueryHint')}</p>
     <p className="dsh-search-hint">{t('routingHint')}</p>
     <div className="dsh-search-actions"><button type="button" onClick={props.refreshRows} disabled={rows.status === 'loading'}>{t('refreshOverview')}</button></div>
   </section>
