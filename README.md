@@ -1,6 +1,6 @@
 # 信息检索增强
 
-面向 **DSH 0.2.2-rc.1** 的 TypeScript ESM 插件，为 Agent 的分析与决策提供 Web 检索、网页抓取与跨工作区会话查询。Web 能力复用官方 `web_search`、`web_fetch` 工具，按主模型 Provider 将 DeepSeek 路由交给服务端搜索，其他路由使用已配置的插件协议，并增强本机 HTTP 抓取的地址授权；设计参考 [dsh-tool-web-enhanced](https://github.com/Yurzi/dsh-tool-web-enhanced)，覆盖 Alpha Search、DeepSeek Search API 与本机抓取。会话查询通过原生只读服务读取当前实例可见的历史。
+面向 **DSH 0.3.0-rc.2** 的 TypeScript ESM 插件，为 Agent 的分析与决策提供 Web 检索、网页抓取与跨工作区会话查询。Web 能力复用官方 `web_search`、`web_fetch` 工具，按主模型 Provider 将 DeepSeek 路由交给服务端搜索，其他路由使用已配置的插件协议，并增强本机 HTTP 抓取的地址授权；设计参考 [dsh-tool-web-enhanced](https://github.com/Yurzi/dsh-tool-web-enhanced)，覆盖 Alpha Search、DeepSeek Search API 与本机抓取。会话查询通过原生只读服务读取当前实例可见的历史。
 
 ```text
 web_search → ctx.web → codex → searchRouting
@@ -20,7 +20,7 @@ dsh plugin --profile <name> add dsh-search-plugin
 
 通过 npm 发布版本安装和更新；修复不直接覆盖本机已安装插件。更新已经安装的包后需要重启 DSH profile，再刷新网页。仅构建本仓库不会更新已经运行的 GUI。默认 bundle 同时加载三项能力，并选择 `searchProvider: codex`、`fetchProvider: search-http`，标准 base 需已有 web 服务与工具消费者；旧 `http` provider 保留，其配置不被修改，但默认路由改由本插件接管。
 
-DSH 宿主包通过 `peerDependencies` 复用运行中 DSH 的版本，兼容范围与 `engines.dsh` 一致（`>=0.2.2-rc.1 <0.3.0`）；`devDependencies` 固定的 `0.2.2-rc.1` 仅用于本仓库构建和测试。不要将这些宿主包移入 `dependencies`，否则会在 profile 中安装独立副本。
+DSH 宿主包通过 `peerDependencies` 复用运行中 DSH 的版本，同版本 DSH 包的 optional peer 范围与 `engines.dsh` 一致（`>=0.3.0-rc.2`），不设上限；独立版本 Cordis 使用 `~4.2.0`；`devDependencies` 固定的 `0.3.0-rc.2` 仅用于本仓库构建和测试。不要将这些宿主包移入 `dependencies`，否则会在 profile 中安装独立副本。
 
 ## 发布
 
@@ -81,7 +81,9 @@ DSH 宿主包通过 `peerDependencies` 复用运行中 DSH 的版本，兼容范
 | `auto`（默认） | 其他 Provider，或没有模型路由上下文 | 已保存的 `protocol`（Alpha / DeepSeek Search API） |
 | `configured` | 任意 Provider | 始终使用已保存的 `protocol` |
 
-依据是 **Provider 路由 ID**，不是模型名。通过 OpenAI 兼容 Provider 使用名字包含 DeepSeek 的模型，也仍遵循配置协议。优先读取请求携带的 `llmProvider`；rc.1 请求没有该字段时，读取发起操作的 Session 的 Provider。两处都没有路由时使用配置协议。
+依据是 **Provider 路由 ID**，不是模型名。通过 OpenAI 兼容 Provider 使用名字包含 DeepSeek 的模型，也仍遵循配置协议。优先读取请求携带的 `llmProvider`；请求没有该字段时，读取发起操作的 Session 的 Provider。两处都没有路由时使用配置协议。
+
+原生 DeepSeek 适配器在私有作用域中提供认证就绪检查与搜索，不创建临时 WebRuntime，也不广播 Provider 变更事件，避免 Agent 创建或凭据刷新时递归触发 readiness。缺少凭据时仍按官方检查隐藏搜索工具。
 
 **升级后默认启用 `auto`。** 原有 Alpha / Search API 配置与凭据保留，非 DeepSeek 路由的行为不变；如需所有模型保持原有协议，保存 `configured`。该选项不是宿主的自动 Provider 选择：不要为启用此功能将 `web.searchProvider` 清空。宿主若明确选择其他 Provider，本插件规则不会生效；概览只显示已接受的全局配置。
 
@@ -113,7 +115,7 @@ DSH 宿主包通过 `peerDependencies` 复用运行中 DSH 的版本，兼容范
 
 Alpha 复用模式每次读取选中 provider 的实时 `baseURL` 与显式 `apiKeyEnv`，派生 `/alpha/search`，不将复用密钥发送到独立 `endpoint`。不支持 OAuth、私有 token 提取或自定义鉴权 headers 复制。独立模式必须填写完整 URL。保留 `DSH_CODEX_AUTH_MODE`、`DSH_CODEX_ENDPOINT`、`DSH_CODEX_API_KEY` 启动环境兼容。
 
-Alpha 使用内置路由模型 `gpt-5.6-luna`，发送原生 Alpha request，读取 `output/results`，不回退 Responses 或聊天协议。DeepSeek 使用官方 `DeepSeekSearchApiProvider`，请求 `query/count/need_content: false`，映射结构化结果。两个协议的凭据独立，不静默尝试其他协议。
+Alpha 使用内置路由模型 `gpt-5.6-luna`，发送原生 Alpha request，读取 `output/results`，不回退 Responses 或聊天协议。DeepSeek 通过宿主 `deepseekAuth` 将独立凭据绑定到显式端点，使用官方 `DeepSeekSearchApiProvider` 和默认每秒 5 次的限速窗口（同一插件实例共享），请求 `query/count/need_content: false`，映射结构化结果。两个协议的凭据独立，不静默尝试其他协议。
 
 ## 代理网段抓取
 
@@ -134,7 +136,7 @@ fetchAllowedCidrs:
 
 授权是对整个网段的授权，不区分代理 Fake-IP 和该段内真实服务。默认不自动开启。CIDR 必须使用网络基址；支持 IPv4/IPv6，映射 IPv4 地址使用 IPv4 CIDR。每次请求预检初始 IP 字面量，或在本机解析域名并校验整个 DNS 答案集（包括 DNS64 内嵌 IPv4）；任一地址未获授权即拒绝。空 CIDR 仍仅放行公网，不会关闭预检。超时与取消覆盖预检及读取正文。
 
-**rc.1 兼容变化：地址检查是初始预检，不是连接地址保证。** 官方 `HttpFetchProvider` 已移除 resolver 注入接口；传输会独立解析域名，预检不能防止二次解析之间的 DNS rebinding，也不复验后续同源重定向的目标地址。URL/协议检查、同源重定向、响应上限与代理处理交由官方 Provider 执行。严格的目的地址隔离应由受控代理或网络策略实现。抓取不会携带搜索密钥。不提供 JS 渲染、登录、PDF 转换或跨源自动跳转。
+**地址检查边界：地址检查是初始预检，不是连接地址保证。** 官方 `HttpFetchProvider` 已移除 resolver 注入接口；传输会独立解析域名，预检不能防止二次解析之间的 DNS rebinding，也不复验后续同源重定向的目标地址。URL/协议检查、同源重定向、响应上限与代理处理交由官方 Provider 执行。严格的目的地址隔离应由受控代理或网络策略实现。抓取不会携带搜索密钥。不提供 JS 渲染、登录、PDF 转换或跨源自动跳转。
 
 当配置 HTTP/SOCKS 代理时，初始域名仍做本机 DNS 预检（使用 Fake-IP 时需授权对应网段），传输沿用官方代理解析与连接策略。代理可能独立解析域名，因此本机预检不是代理服务器的网络隔离策略。需要约束代理后方目的地址时，应在代理端配置策略。
 
@@ -146,4 +148,4 @@ fetchAllowedCidrs:
 
 ## 验证
 
-`pnpm check` 包含类型检查、构建、官方 Loader 集成、搜索路由的独立保存与 revision 冲突、协议切换、凭据隔离、UI 与抓取安全测试，以及基于临时原生 JSONL/SQLite 夹具的会话查询、权限边界、冷会话只读和独立入口测试。`npm pack --dry-run` 可检查入口、声明、元数据和两个 patch 的发布清单。分层配置测试使用真实 Settings 和临时 profile，验证保存与撤销覆盖、实时引用保持、无效配置拒绝后文件及 revision 不变；rc.1 抓取测试覆盖初始 DNS 预检、超时取消及独立解析的边界。真实服务 E2E 需要显式开启现有 `DSH_SEARCH_E2E*` 环境选项，可能产生费用；本地通过不等同于在线凭据或当前 GUI 的验收。
+`pnpm check` 包含类型检查、构建、官方 Loader 集成、搜索路由的独立保存与 revision 冲突、协议切换、凭据隔离、UI 与抓取安全测试，以及基于临时原生 JSONL/SQLite 夹具的会话查询、权限边界、冷会话只读和独立入口测试。`npm pack --dry-run` 可检查入口、声明、元数据和两个 patch 的发布清单。分层配置测试使用真实 Settings 和临时 profile，验证保存与撤销覆盖、实时引用保持、无效配置拒绝后文件及 revision 不变；抓取测试覆盖初始 DNS 预检、超时取消及独立解析的边界。真实服务 E2E 需要显式开启现有 `DSH_SEARCH_E2E*` 环境选项，可能产生费用；本地通过不等同于在线凭据或当前 GUI 的验收。

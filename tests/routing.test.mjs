@@ -1,10 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { DeepSeekAuth } from '@deepseek-ai/dsh-deepseek-auth'
 import { Context } from '@deepseek-ai/cordis'
 import { WebRuntime } from '@deepseek-ai/dsh-web'
 import { WEB_SEARCH_DEEPSEEK_SETTINGS_NAMESPACE } from '@deepseek-ai/dsh-web-search-deepseek'
 import { Config } from '../lib/search-component.js'
 import { ConfiguredSearchProvider } from '../lib/connection.js'
+import { ToolsService } from '@deepseek-ai/dsh-tools'
+import * as nativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import * as webTools from '@deepseek-ai/dsh-tool-web'
 
 const protocols = ['codex-alpha', 'deepseek-search-api']
 const nativeRoutes = ['deepseek-official', 'deepseek-account']
@@ -29,6 +33,7 @@ async function fixture(t, input = {}) {
     sessionRequest: undefined,
     accountToken: 'fake-account-token',
     keys: new Map([['TEST_NATIVE_KEY', 'fake-native-key'], ['TEST_ALPHA_KEY', 'fake-alpha-key'], ['TEST_API_KEY', 'fake-api-key']]),
+    agents: [],
   }
   const calls = { network: [], settings: [], resolved: [], described: [], account: [], events: [] }
   const config = Config({
@@ -49,14 +54,19 @@ async function fixture(t, input = {}) {
       },
     })
     child.provide('agents', {
+      list: () => state.agents,
+      get: id => state.agents.find(agent => agent.id === id),
       currentInitiator: () => state.sessionRequest === undefined ? undefined : { session: {
         requestContext: () => state.sessionRequest,
         append: (...args) => calls.events.push(args),
       } },
     })
     child.provide('deepseekAccount', {
-      resolveToken: async endpoint => { calls.account.push(endpoint); return state.accountToken },
+      resolveRequestCredential: async endpoint => { calls.account.push(endpoint); return state.accountToken === undefined ? undefined : { headers: { 'x-dsh-auth-token': state.accountToken } } },
     })
+    new DeepSeekAuth(child)
+    child.effect(() => child.deepseekAuth.connect('account', 'deepseek-account', () => ({ baseURL: nativeBase })))
+    child.effect(() => child.deepseekAuth.connect('api-key', 'deepseek-official', () => ({ baseURL: nativeBase, reference: 'TEST_NATIVE_KEY' })))
     new WebRuntime(child, webConfig)
     child.web.registerSearchProvider(new ConfiguredSearchProvider(child, config))
   })
@@ -152,9 +162,9 @@ for (const protocol of protocols) {
   })
 }
 
-test('rc.1 requests inherit the initiating Session provider; explicit request routes take precedence', async t => {
+test('requests inherit the initiating Session provider; explicit request routes take precedence', async t => {
   const cases = [
-    ...nativeRoutes.map(route => ({ label: `rc.1 ${route}`, session: route, expected: 'native' })),
+    ...nativeRoutes.map(route => ({ label: `session ${route}`, session: route, expected: 'native' })),
     { label: 'explicit non-DeepSeek overrides DeepSeek session', session: 'deepseek-official', route: 'openai', expected: 'codex-alpha' },
     { label: 'explicit unknown overrides account session', session: 'deepseek-account', route: 'unrecognized', expected: 'codex-alpha' },
     { label: 'explicit DeepSeek overrides non-DeepSeek session', session: 'openai', route: 'deepseek-official', expected: 'native' },
@@ -165,6 +175,51 @@ test('rc.1 requests inherit the initiating Session provider; explicit request ro
     await f.ctx.web.search({ query: 'routing fixture', ...(row.route ? { llmProvider: row.route } : {}) })
     assertProtocol(f, row.expected)
   })
+})
+
+test('native Agent creation and credential refresh finish without recursive provider-change readiness', { timeout: 3000 }, async t => {
+  const f = await fixture(t)
+  f.state.keys.clear()
+  f.state.accountToken = undefined
+  let checks = 0
+  let changes = 0
+  const ready = ConfiguredSearchProvider.prototype.ready
+  // Bound the old recursive path so this regression fails without hanging the suite.
+  t.mock.method(ConfiguredSearchProvider.prototype, 'ready', function (route) {
+    if (++checks > 8) return Promise.reject(new Error('recursive readiness'))
+    return ready.call(this, route)
+  })
+  f.ctx.on('web/providers-changed', () => { changes++ })
+  const tools = await f.ctx.plugin(child => {
+    child.provide('systemPrompt', { tools() {}, section() {}, getSectionOrder() { return 0 } })
+    new ToolsService(child)
+    nativeRegistry.apply(child)
+    webTools.apply(child, webTools.Config({}))
+  })
+  f.scopes.delete(tools) // This consumer inherits the host web service; only adapter scopes are isolated.
+  t.after(() => tools.dispose())
+  const agent = { id: 'native-agent', model: { current: () => ({ provider: 'deepseek-official' }) },
+    session: { requestContext: () => ({ provider: 'deepseek-official' }) } }
+  f.state.agents.push(agent)
+  await f.ctx.parallel('agent/created', { agent })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(checks, 1)
+  assert.equal(changes, 0, 'readiness must not mutate even an isolated provider registry')
+  assert.equal(tools.ctx.tools.get('web_search', agent), undefined, 'missing credentials keep search hidden')
+  assert.deepEqual(f.calls.network, [])
+  f.state.keys.set('TEST_NATIVE_KEY', 'fake-native-key')
+  f.ctx.emit('credentials/reference-updated', 'TEST_NATIVE_KEY')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(checks, 2)
+  assert.equal(changes, 0)
+  const search = tools.ctx.tools.get('web_search', agent)
+  assert.ok(search)
+  const result = await search.execute({ queries: ['native regression'] }, { agent, signal: new AbortController().signal })
+  assert.equal(result.sources.length, 2)
+  assert.equal(f.calls.network[0].kind, 'native')
+  assert.equal(changes, 0, 'search and disposal must not restart host readiness')
+  await tools.dispose()
+  f.assertReleased()
 })
 
 test('native readiness retains official key/account checks without resolving keys or accessing network', async t => {

@@ -9,8 +9,8 @@ import type { AlphaSearchConfig } from './provider.js'
 import { searchProtocols } from './protocols.js'
 import { withDeepSeekSearch } from './native-search.js'
 
-// rc.1 tool-web supplies the route through the initiating Session; newer Hosts
-// also carry it on the search request. A model name is never a routing signal.
+// Resolve the initiating Session route when no request route is supplied.
+// A model name is never a routing signal.
 type RoutedSearchRequest = WebSearchRequest & { llmProvider?: string }
 
 function fail(message: string): never {
@@ -25,6 +25,7 @@ function record(value: unknown): Record<string, unknown> {
 /** Resolve configuration and credentials for each search, without retaining secrets between operations. */
 export class ConfiguredSearchProvider implements WebSearchProvider {
   readonly id = 'codex'
+  private deepseekProvider?: Promise<WebSearchProvider>
   constructor(private readonly ctx: Context, private readonly config: Config) {}
 
   available(): boolean { return true }
@@ -81,7 +82,10 @@ export class ConfiguredSearchProvider implements WebSearchProvider {
 
   async ready(llmProvider: string | undefined): Promise<boolean> {
     if (!this.usesNativeSearch(llmProvider)) return true
-    return await withDeepSeekSearch(this.ctx, web => web.searchReady(llmProvider)) ?? false
+    return await withDeepSeekSearch(this.ctx, provider => {
+      if (!provider.ready) throw new Error('DeepSeek search adapter has no readiness check')
+      return provider.ready(llmProvider)
+    }) ?? false
   }
 
   async search(request: RoutedSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
@@ -95,7 +99,11 @@ export class ConfiguredSearchProvider implements WebSearchProvider {
       if (!result) fail('enable and configure the built-in DeepSeek search component (web-search-deepseek)')
       return result
     }
-    const provider = await searchProtocols[this.config.protocol.get()](this.ctx, this.config, () => this.resolve())
+    const protocol = this.config.protocol.get()
+    // Retain the official provider's rate window across calls; its options remain live per operation.
+    const provider = await (protocol === 'deepseek-search-api'
+      ? this.deepseekProvider ??= searchProtocols[protocol](this.ctx, this.config, () => this.resolve())
+      : searchProtocols[protocol](this.ctx, this.config, () => this.resolve()))
     signal?.throwIfAborted()
     return provider.search(request, signal)
   }

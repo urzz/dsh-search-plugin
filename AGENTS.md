@@ -1,6 +1,6 @@
 # 开发约定
 
-构建、验证、安装与发布入口保留在 [README.md](README.md)。本包采用 strict TypeScript ESM；DSH 宿主包使用 peerDependencies 与 rc.1 开发基准，不放入 runtime dependencies。
+构建、验证、安装与发布入口保留在 [README.md](README.md)。本包采用 strict TypeScript ESM；DSH 宿主包使用 peerDependencies 与 rc.2 开发基准，不放入 runtime dependencies。
 
 ## 会话查询约束
 

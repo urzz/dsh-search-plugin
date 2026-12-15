@@ -1,10 +1,11 @@
+import { mountSessionData, prepareSession } from './fixtures/runtime.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, isAbsolute } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
-import SessionStore from '@deepseek-ai/dsh-session';
+import SessionStore from '@deepseek-ai/dsh-session-store';
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl';
 import { SessionQueryError } from '@deepseek-ai/dsh-session-query';
 import * as SessionQueryEnhance from '../lib/session-query.js';
@@ -44,6 +45,7 @@ async function fixture(t, { mode = 'danger-full-access', config = {} } = {}) {
     assert.equal(fork.error, undefined);
     return fork;
   }
+  plugins.push(await mountSessionData(ctx));
   await mount(SessionStore);
   await mount(JsonlPersistence, { root: storageRoot, compression: 'none' });
   ctx.provide('tools', {
@@ -64,7 +66,7 @@ async function fixture(t, { mode = 'danger-full-access', config = {} } = {}) {
   assert.ok(tool, 'Cordis mounted the plugin and registered its tool');
 
   function live(id, meta = {}) {
-    const session = ctx.sessions.prepare(id, { meta: { cwd, createdAt: 100, ...meta } });
+    const session = prepareSession(ctx, id, { cwd, createdAt: 100, ...meta });
     detach.set(id, ctx.sessions.enter(session));
     ctx.sessions.announce(session);
     return session;
