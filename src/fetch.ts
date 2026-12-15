@@ -75,7 +75,7 @@ function embeddedV4(bytes: number[], length: number): string | undefined {
   return [...bytes.slice(start, 8), ...bytes.slice(9, 9 + 4 - (8 - start))].join('.')
 }
 
-/** Preflight the initial DNS answer set; rc.1 transport resolves independently. */
+/** Preflight the initial DNS answer set; official transport resolves independently. */
 export async function resolveAllowedAddresses(
   hostname: string, signal: AbortSignal, allowedCidrs: readonly string[], resolve: typeof lookup = lookup,
 ): Promise<LookupAddress[]> {

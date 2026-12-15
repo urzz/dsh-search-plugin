@@ -1,8 +1,11 @@
+import { projectToolSchema } from '@deepseek-ai/dsh-tools'
+import { mountSessionData, createSession } from './fixtures/runtime.mjs'
+import * as nativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Context } from '@deepseek-ai/cordis';
 import { Loader, Group } from '@deepseek-ai/cordis-plugin-loader';
-import { SessionStore } from '@deepseek-ai/dsh-session';
+import { SessionStore } from '@deepseek-ai/dsh-session-store';
 import SqliteSessionQuery from '@deepseek-ai/dsh-session-query-sqlite';
 import { ToolsService } from '@deepseek-ai/dsh-tools';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -21,8 +24,12 @@ test('standalone patch owns its isolated backend without Web or credentials', as
   ctx.provide('systemPrompt', { tools() {} });
   ctx.provide('agents', { turnBoundaryOf: () => ({}) });
   ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'danger-full-access' }) });
+  const dataServices = await mountSessionData(ctx);
+  t.after(() => dataServices.dispose());
   const sessions = ctx.plugin(SessionStore);
   const tools = ctx.plugin(ToolsService);
+  const registry = ctx.plugin(nativeRegistry);
+  t.after(() => registry.dispose());
   const nativeQuery = ctx.plugin(SqliteSessionQuery, { path: ':memory:', openAt: 'never' });
   const loaderFiber = ctx.plugin(Loader, { baseUrl: pathToFileURL(join(externalBase, 'package.json')).href });
   await Promise.all([sessions.await(), tools.await(), nativeQuery.await(), loaderFiber.await()]);
@@ -44,7 +51,7 @@ test('standalone patch owns its isolated backend without Web or credentials', as
     assert.ok(tool, 'bundle registers the cross-workspace tool');
     const quickTools = { session_search_enhance: ['query'], session_event_read_enhance: ['session_id', 'seq'] };
     for (const [name, fields] of Object.entries(quickTools)) {
-      const { parameters } = ctx.tools.schemas().find(schema => schema.name === name);
+      const { parameters } = ctx.tools.getAll().map(tool => projectToolSchema(tool, false)).find(schema => schema.name === name);
       assert.deepEqual(Object.keys(parameters.properties), fields);
       assert.deepEqual(parameters.required, fields);
       assert.equal(parameters.additionalProperties, false);
@@ -52,8 +59,8 @@ test('standalone patch owns its isolated backend without Web or credentials', as
     }
     assert.equal(tool.timeoutMs, 30000, 'component config defaults are applied');
     assert.equal(ctx.sessionQuery.config.openAt, 'never', 'the root query service is not replaced');
-    const caller = ctx.sessions.create('bundle-caller', { meta: { cwd: '/workspace/a' } });
-    const other = ctx.sessions.create('bundle-other', { meta: { cwd: '/workspace/b' } });
+    const caller = createSession(ctx, 'bundle-caller', { meta: { cwd: '/workspace/a' } });
+    const other = createSession(ctx, 'bundle-other', { meta: { cwd: '/workspace/b' } });
     other.append('user/message', {
       id: 'bundle-message', role: 'user', source: { kind: 'user' },
       content: [{ type: 'text', text: 'bundle isolation marker' }],

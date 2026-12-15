@@ -1,3 +1,5 @@
+import { mountSessionData, createSession } from './fixtures/runtime.mjs'
+import * as nativeRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -8,7 +10,7 @@ import * as searchComponent from '../lib/search-component.js'
 import * as fetchComponent from '../lib/fetch-component.js'
 import { Context } from '@deepseek-ai/cordis'
 import Loader, { Group } from '@deepseek-ai/cordis-plugin-loader'
-import { SessionStore } from '@deepseek-ai/dsh-session'
+import { SessionStore } from '@deepseek-ai/dsh-session-store'
 import SqliteSessionQuery from '@deepseek-ai/dsh-session-query-sqlite'
 import { ToolsService } from '@deepseek-ai/dsh-tools'
 import { bundlePatchPaths, composeEntries, loadOverlayPatches, readPluginMeta } from '@deepseek-ai/dsh-app-boot'
@@ -70,8 +72,12 @@ test('shipped bundle preserves preceding HTTP limits and boots its composed entr
   ctx.provide('systemPrompt', { tools() {} })
   ctx.provide('agents', { turnBoundaryOf: () => ({}), currentInitiator: () => undefined })
   ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'danger-full-access' }) })
+  const dataServices = await mountSessionData(ctx)
+  t.after(() => dataServices.dispose())
   const sessions = ctx.plugin(SessionStore)
   const tools = ctx.plugin(ToolsService)
+  const registry = ctx.plugin(nativeRegistry)
+  t.after(() => registry.dispose())
   const nativeQuery = ctx.plugin(SqliteSessionQuery, { path: ':memory:', openAt: 'never' })
   await Promise.all([sessions.await(), tools.await(), nativeQuery.await()])
   const rootQuery = ctx.sessionQuery
@@ -136,8 +142,8 @@ test('shipped bundle preserves preceding HTTP limits and boots its composed entr
   await loader.update('dsh-search-plugin', { config: { authMode: 'credential', endpoint: url, apiKey: 'test' } })
   await loader.update('dsh-search-fetch', { config: { fetchAllowedCidrs: ['127.0.0.0/8'], fetchMaxContentChars: 11 } })
   await loader.await()
-  const caller = ctx.sessions.create('default-bundle-caller', { meta: { cwd: '/workspace/a' } })
-  const other = ctx.sessions.create('default-bundle-other', { meta: { cwd: '/workspace/b' } })
+  const caller = createSession(ctx, 'default-bundle-caller', { meta: { cwd: '/workspace/a' } })
+  const other = createSession(ctx, 'default-bundle-other', { meta: { cwd: '/workspace/b' } })
   other.append('user/message', {
     id: 'default-message', role: 'user', source: { kind: 'user' },
     content: [{ type: 'text', text: 'default bundle session marker' }],

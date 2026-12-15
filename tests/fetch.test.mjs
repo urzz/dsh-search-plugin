@@ -120,7 +120,7 @@ test('provider uses current settings once and retains official response limits a
   await assert.rejects(provider.fetch({ url }), hasCode('WEB_FETCH_TOO_LARGE'))
 })
 
-test('rc.1 preflights the initial hostname, then leaves DNS and same-origin redirects to official transport', async t => {
+test('preflights the initial hostname, then leaves DNS and same-origin redirects to official transport', async t => {
   let host
   let requests = 0
   const url = await server(t, (req, res) => {

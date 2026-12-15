@@ -1,3 +1,4 @@
+import { mountSessionData } from './fixtures/runtime.mjs'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
@@ -70,6 +71,10 @@ test('real Loader boots the YAML composition, searches Alpha, caps sources and u
   const endpoint = `http://127.0.0.1:${server.address().port}/v1/alpha/search`
   const entries = await entriesFor(endpoint)
   const ctx = new Context()
+  const dataServices = await mountSessionData(ctx)
+  t.after(() => dataServices.dispose())
+  const agent = { id: 'composition-agent', model: { current: () => ({ provider: 'openai' }) }, session: { requestContext: () => ({ provider: 'openai' }) } }
+  ctx.provide('agents', { currentInitiator: () => undefined, list: () => [agent], get: () => agent })
   const loaderFiber = await ctx.plugin(Loader, { baseUrl: fixtureURL.href })
   const loader = ctx.get('loader')
   t.after(async () => {
@@ -82,6 +87,7 @@ test('real Loader boots the YAML composition, searches Alpha, caps sources and u
   await loader.root.update(entries)
   await loader.await()
   for (const entry of loader.entries()) {
+    await entry.fiber.await()
     assert.ok(entry.moduleNamespace, `${entry.id} was imported by Loader`)
     assert.equal(entry.fiber?.state, 2, `${entry.id} reached active state`)
   }
@@ -98,12 +104,12 @@ test('real Loader boots the YAML composition, searches Alpha, caps sources and u
   assert.equal(result.truncated, true)
 
   // Exercise the actual registered web_search body, argument wrapper, output
-  // renderer and replay metadata. No fake Agent or scheduler is needed here.
-  const search = tools.get('web_search')
+  // renderer and replay metadata. Only the Agent route/context boundary is simulated.
+  const search = tools.get('web_search', agent)
   assert.ok(search)
-  assert.ok(tools.get('web_fetch'))
+  assert.ok(tools.get('web_fetch', agent))
   const args = { queries: ['composition tool query'] }
-  const value = await search.execute(args, { signal: new AbortController().signal })
+  const value = await search.execute(args, { agent, signal: new AbortController().signal })
   assert.deepEqual(value.sources, sources.slice(0, 2))
   assert.equal(value.truncated, true)
   const text = search.output.render(args, value).map(block => block.text ?? '').join('\n')
@@ -147,6 +153,6 @@ test('real Loader boots the YAML composition, searches Alpha, caps sources and u
   await assert.rejects(web.fetch({ url: 'https://example.com' }), error => error.code === 'WEB_PROVIDER_CONFIGURED_MISSING')
   await loader.update('web-tools', { disabled: true })
   await loader.await()
-  assert.equal(tools.get('web_search'), undefined)
-  assert.equal(tools.get('web_fetch'), undefined)
+  assert.equal(tools.get('web_search', agent), undefined)
+  assert.equal(tools.get('web_fetch', agent), undefined)
 })

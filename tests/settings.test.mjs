@@ -47,7 +47,7 @@ async function host(t) {
   const profile = {
     name: 'settings-test', startedBundles: [], dir,
     patchPath: join(dir, 'cordis.patch.yml'), installAnchor: join(root, 'package.json'),
-    cwd: root, home: root, overlays: [], telemetryDisabledEnv: undefined,
+    cwd: root, home: root, overlayPaths: [], telemetryDisabledEnv: undefined,
   }
   await writeFile(profile.installAnchor, JSON.stringify({ name: 'search-settings-test' }))
   await writeFile(join(dir, 'cordis.yml'), '[]')
