@@ -1,6 +1,7 @@
 {
   "name": "dsh-search-plugin",
   "version": "0.2.12",
+  "packageManager": "pnpm@12.29.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/urzz/dsh-search-plugin.git"
