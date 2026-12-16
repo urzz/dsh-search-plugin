@@ -12,9 +12,13 @@ session_*_enhance → 独立 sessionQuery → 原生 SQLite / 活动与持久化
 
 ## 构建与安装
 
+开发与 CI 使用 Node.js 24，pnpm 版本唯一由根 `package.json` 的 `packageManager`（`pnpm@12.29.0`）指定。先准备 Node.js 24，再安装对应 pnpm；工作区显式设置 `minimumReleaseAge: 0`，依赖解析结果由提交的锁文件固定。
+
 ```sh
-pnpm install
+pnpm install --frozen-lockfile --ignore-scripts
 pnpm check
+pnpm build
+npm pack --dry-run
 dsh plugin --profile <name> add dsh-search-plugin
 ```
 
@@ -23,6 +27,8 @@ dsh plugin --profile <name> add dsh-search-plugin
 DSH 宿主包通过 `peerDependencies` 复用运行中 DSH 的版本，同版本 DSH 包的 optional peer 范围与 `engines.dsh` 一致（`>=0.3.0-rc.2`），不设上限；独立版本 Cordis 使用 `~4.2.0`；`devDependencies` 固定的 `0.3.0-rc.2` 仅用于本仓库构建和测试。不要将这些宿主包移入 `dependencies`，否则会在 profile 中安装独立副本。
 
 ## 发布
+
+PR 和 `main` 推送运行 `.github/workflows/ci.yml`，仅授予仓库只读权限；CI 与标签发布均先准备 Node.js 24，再从 `packageManager` 安装 pnpm，使用 pnpm 缓存、冻结且禁用依赖安装脚本的安装，以及完整检查、客户端和服务端构建、npm 打包检查。`prepack` 仍执行 `pnpm build`。仅标签发布任务获得 npm Trusted Publishing 所需的 OIDC 权限。
 
 除首次发布需要本地初始化外，后续版本均通过 GitHub Actions 发布。更新包版本、完成 `pnpm check` 后，提交并推送对应的 `v<版本号>` 标签，触发 `.github/workflows/publish.yml`。工作流校验标签与包版本一致，再通过 npm Trusted Publishing 发布；不要在本地执行 `npm publish` 或为后续发布要求本地 npm 登录。
 
